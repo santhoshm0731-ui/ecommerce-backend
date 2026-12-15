@@ -7,6 +7,12 @@ class ProductVariantInline(admin.TabularInline):
     extra = 1
 
 
+class ProductImageInline(admin.TabularInline):
+    model = ProductImage
+    extra = 1
+    fields = ("image", "alt_text", "is_primary")
+
+
 @admin.register(ProductImage)
 class ProductImageAdmin(admin.ModelAdmin):
     list_display = ("id", "product", "alt_text", "is_primary", "created_at")
