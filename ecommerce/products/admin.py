@@ -12,6 +12,10 @@ class ProductImageInline(admin.TabularInline):
     extra = 1
     fields = ("image", "alt_text", "is_primary")
 
+class SubCategoryInline(admin.TabularInline):
+    model = SubCategory
+    extra = 1
+
 
 @admin.register(ProductImage)
 class ProductImageAdmin(admin.ModelAdmin):
@@ -24,6 +28,12 @@ class ProductImageAdmin(admin.ModelAdmin):
 class CategoryAdmin(admin.ModelAdmin):
     list_display = ("id", "name")
     search_fields = ("name",)
+
+@admin.register(SubCategory)
+class SubCategoryAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "category", "is_active", "created_at")
+    list_filter = ("is_active", "category")
+    search_fields = ("name", "category__name")
 
 
 @admin.register(Product)
