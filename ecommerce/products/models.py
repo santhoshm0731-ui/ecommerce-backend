@@ -74,7 +74,9 @@ class ProductVariant(models.Model):
         blank=False
     )
     stock = models.PositiveIntegerField(blank=False)
-    sku = models.CharField(max_length=10, unique=True)
+    sku = models.CharField(max_length=50,
+        unique=True,
+        editable=False)
     is_active = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
@@ -86,6 +88,20 @@ class ProductVariant(models.Model):
                 name="unique_product_variant"
             )
         ]
+
+    def generate_sku(self):
+        product_name = self.product.name.strip()[:3]
+        product_id = self.product_id
+        color = self.color.strip()[:2]
+        size = self.size.strip()
+
+        return f"{product_name}{product_id}{color}{size}".upper()
+
+    def save(self, *args, **kwargs):
+        if not self.sku:
+            self.sku = self.generate_sku()
+
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.sku
