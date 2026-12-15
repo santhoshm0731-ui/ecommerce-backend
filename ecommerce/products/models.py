@@ -92,7 +92,7 @@ class ProductVariant(models.Model):
     def generate_sku(self):
         product_name = self.product.name.strip()[:3]
         product_id = self.product_id
-        color = self.color.strip()[:2]
+        color = self.color.strip()
         size = self.size.strip()
 
         return f"{product_name}{product_id}{color}{size}".upper()
