@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     'payments',
     'cloudinary',
     'corsheaders',
+    "django_filters",
 ]
 
 # middleware security layer

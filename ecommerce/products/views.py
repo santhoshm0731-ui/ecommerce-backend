@@ -10,6 +10,8 @@ from products.pagination import ProductPagination
 from products.serializers import (CategorySerializer,SubcategorySerializer,
                                   ProductImageSerializer,ProductSerializer,ProductVariantSerializer)
 from rest_framework.parsers import MultiPartParser, FormParser
+from django_filters.rest_framework import DjangoFilterBackend
+from .filters import ProductFilter
 
 class CategoryView(APIView):
     def get_permissions(self):
@@ -133,7 +135,12 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 
 class ProductView(ModelViewSet):
     serializer_class = ProductSerializer
-    filter_backends = [SearchFilter, OrderingFilter]
+    filter_backends = [
+        DjangoFilterBackend,
+        SearchFilter,
+        OrderingFilter
+    ]
+    filterset_class = ProductFilter
     pagination_class = ProductPagination
     search_fields = ["name", "description"]
     ordering_fields = ["min_price", "name", "created_at"]
