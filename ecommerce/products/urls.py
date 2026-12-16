@@ -11,12 +11,6 @@ router.register(
 )
 
 router.register(
-    "products",
-    ProductView,
-    basename="product"
-)
-
-router.register(
     "variants",
     ProductVariantView,
     basename="variant"
@@ -27,6 +21,12 @@ router.register(
     ProductImageView,
     basename="product-image"
 )
+router.register(
+    "",
+    ProductView,
+    basename="product"
+)
+
 
 urlpatterns =[
     path('categories/',CategoryView.as_view(),name='all_categories'),
