@@ -3,9 +3,25 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .serializers import RegisterSerializer,LoginSerializer,AddressSerializer
+from .serializers import RegisterSerializer,LoginSerializer,AddressSerializer,ProfileUpdateSerializer
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+from django.middleware.csrf import get_token
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from django.conf import settings
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+
+
+class CSRFTokenView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    def get(self, request):
+        csrf_token = get_token(request)
+
+        return Response({
+            "csrfToken": csrf_token
+        })
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
@@ -26,7 +42,9 @@ class RegisterView(APIView):
             status=status.HTTP_201_CREATED
         )
 
+@method_decorator(csrf_protect,name='dispatch')
 class LoginView(APIView):
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_scope = "login_attempt"
     def post(self,request):
@@ -37,14 +55,80 @@ class LoginView(APIView):
             raise_exception=True
         )
         data=serializer.validated_data
-        return Response(
+        access=data['access_token']
+        refresh=data['refresh_token']
+
+        response= Response(
             {
                 'message': "Logged in Successfully.",
-                'access': data['access_token'],
-                'refresh': data['refresh_token']
             },
            status=status.HTTP_200_OK
         )
+        response.set_cookie(
+            key="access_token",
+            value=str(access),
+            httponly=True,
+            secure=False,
+            samesite="Lax",
+            max_age=1200,
+            path="/api/"
+        )
+        response.set_cookie(
+            key="refresh_token",
+            value=str(refresh),
+            httponly=True,
+            secure=False,
+            samesite="Lax",
+            max_age=36000,
+            path="/api/auth/"
+        )
+        return response
+
+@method_decorator(csrf_protect, name="dispatch")
+class RefreshTokenView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    def post(self, request):
+        refresh_token = request.COOKIES.get(
+            settings.JWT_REFRESH_COOKIE_NAME
+        )
+
+        if not refresh_token:
+            return Response(
+                {"message": "Refresh token not found"},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+        refresh_token = request.COOKIES.get(
+            settings.JWT_REFRESH_COOKIE_NAME
+        )
+        serializer = TokenRefreshSerializer(
+            data={"refresh": refresh_token}
+        )
+        serializer.is_valid(raise_exception=True)
+        access = serializer.validated_data["access"]
+        refresh = serializer.validated_data["refresh"]
+        response = Response({
+            "message": "Token refreshed successfully."
+        }, status=status.HTTP_200_OK)
+        response.set_cookie(
+            key="access_token",
+            value=str(access),
+            httponly=True,
+            secure=False,
+            samesite="Lax",
+            max_age=1200,
+            path="/api/"
+        )
+        response.set_cookie(
+            key="refresh_token",
+            value=str(refresh),
+            httponly=True,
+            secure=False,
+            samesite="Lax",
+            max_age=36000,
+            path="/api/auth/"
+        )
+        return response
 
 class Meview(APIView):
     permission_classes = [IsAuthenticated]
@@ -60,28 +144,57 @@ class Meview(APIView):
             status=status.HTTP_200_OK
         )
 
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(
+            request.user,
+            data=request.data,
+            partial=True
+        )
+
+        serializer.is_valid(raise_exception=True)
+
+        serializer.save()
+
+        return Response(
+            {
+                "message": "Profile updated successfully.",
+                "user": serializer.data
+            },
+            status=status.HTTP_200_OK
+        )
+
+@method_decorator(csrf_protect, name="dispatch")
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     def post(self, request):
-        refresh_token = request.data.get("refresh")
-        if not refresh_token:
-            return Response(
-                {"message": "Missing refresh token."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            token = RefreshToken(refresh_token)
-            token.blacklist()
-        except TokenError:
-            return Response(
-                {"message": "Invalid or expired refresh token."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        return Response(
-            {"message": "Logged out successfully."},
-            status=status.HTTP_200_OK,
+        refresh_token = request.COOKIES.get(
+            settings.JWT_REFRESH_COOKIE_NAME
         )
+        if refresh_token:
+            try:
+                token = RefreshToken(refresh_token)
+                token.blacklist()
+            except TokenError:
+                pass
+        response = Response(
+            {"message": "Logged out successfully."},
+            status=status.HTTP_200_OK
+        )
+        response.delete_cookie(
+            settings.JWT_ACCESS_COOKIE_NAME,
+            path=settings.JWT_ACCESS_COOKIE_PATH,
+            samesite=settings.JWT_COOKIE_SAMESITE
+        )
+
+        response.delete_cookie(
+            settings.JWT_REFRESH_COOKIE_NAME,
+            path=settings.JWT_REFRESH_COOKIE_PATH,
+            samesite=settings.JWT_COOKIE_SAMESITE
+        )
+        return response
 
 class AdminTestView(APIView):
     permission_classes = [IsAdminUser]

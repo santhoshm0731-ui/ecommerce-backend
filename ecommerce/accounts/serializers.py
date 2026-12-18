@@ -169,3 +169,8 @@ class AddressSerializer(serializers.ModelSerializer):
             )
         return value
 
+class ProfileUpdateSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model=User
+        fields=['first_name','last_name','phone','email']

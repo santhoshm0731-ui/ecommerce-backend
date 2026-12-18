@@ -48,41 +48,6 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-#forwarding incoming requests into HTTPS
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-#allowing trusted origins
-CSRF_TRUSTED_ORIGINS = [
-    origin for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if origin
-]
-HTTPS_ENABLED = os.getenv("HTTPS_ENABLED", "True").strip().lower() == "true"
-
-SECURE_SSL_REDIRECT = HTTPS_ENABLED
-SESSION_COOKIE_SECURE = HTTPS_ENABLED
-CSRF_COOKIE_SECURE = HTTPS_ENABLED
-
-SECURE_HSTS_SECONDS = 3600 if HTTPS_ENABLED else 0
-SECURE_HSTS_INCLUDE_SUBDOMAINS = False
-SECURE_HSTS_PRELOAD = False
-
-SECURE_CONTENT_TYPE_NOSNIFF = True
-X_FRAME_OPTIONS="DENY"
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.getenv(
-        "ALLOWED_HOSTS", "127.0.0.1"
-    ).split(",")
-    if host.strip()
-]
-CORS_ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv(
-        "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://localhost:3000"
-    ).split(",")
-    if origin.strip()
-]
-ROOT_URLCONF = 'ecommerce.urls'
-
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -102,21 +67,24 @@ WSGI_APPLICATION = 'ecommerce.wsgi.application'
 
 
 # Database
+
 DATABASES = {
-    'default': {
-        'ENGINE': os.getenv('DB_ENGINE', 'django.db.backends.mysql'),
-        'NAME': os.getenv('DB_NAME'),
-        'USER': os.getenv('DB_USER'),
-        'PASSWORD': os.getenv('DB_PASSWORD'),
-        'HOST': os.getenv('DB_HOST'),
-        'PORT': os.getenv('DB_PORT', '3306'),
-        'CONN_MAX_AGE': 60,
-        'OPTIONS': {
-            'charset': 'utf8mb4',
-            'ssl': {'ssl_mode': 'REQUIRED'},
-        },
+        'default': {
+            'ENGINE': os.getenv('DB_ENGINE', 'django.db.backends.mysql'),
+            'NAME': os.getenv('DB_NAME'),
+            'USER': os.getenv('DB_USER'),
+            'PASSWORD': os.getenv('DB_PASSWORD'),
+            'HOST': os.getenv('DB_HOST'),
+            'PORT': os.getenv('DB_PORT', '3306'),
+            'CONN_MAX_AGE': 60,
+            'OPTIONS': {
+                'charset': 'utf8mb4',
+                'ssl': {'ssl_mode': 'REQUIRED'},
+            },
+        }
     }
-}
+
+
 
 # Password validation
 
@@ -185,7 +153,7 @@ SIMPLE_JWT={
 #global security
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "accounts.authentication.CookieJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
@@ -207,6 +175,56 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
     ),
 }
+
+HTTPS_ENABLED = os.getenv("HTTPS_ENABLED", "True").strip().lower() == "true"
+JWT_COOKIE_SECURE = HTTPS_ENABLED
+
+JWT_COOKIE_SAMESITE = os.getenv(
+    "JWT_COOKIE_SAMESITE", "Lax"
+)
+
+JWT_ACCESS_COOKIE_NAME = "access_token"
+JWT_REFRESH_COOKIE_NAME = "refresh_token"
+
+JWT_ACCESS_COOKIE_PATH = "/api/"
+JWT_REFRESH_COOKIE_PATH = "/api/auth/"
+
+#forwarding incoming requests into HTTPS
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+#allowing trusted origins
+CSRF_TRUSTED_ORIGINS = [
+    origin for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if origin
+]
+
+
+SECURE_SSL_REDIRECT = HTTPS_ENABLED
+SESSION_COOKIE_SECURE = HTTPS_ENABLED
+CSRF_COOKIE_SECURE = HTTPS_ENABLED
+CSRF_COOKIE_SAMESITE = JWT_COOKIE_SAMESITE
+
+SECURE_HSTS_SECONDS = 3600 if HTTPS_ENABLED else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS="DENY"
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv(
+        "ALLOWED_HOSTS", "127.0.0.1"
+    ).split(",")
+    if host.strip()
+]
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173"
+    ).split(",")
+    if origin.strip()
+]
+CORS_ALLOW_CREDENTIALS = True
+ROOT_URLCONF = 'ecommerce.urls'
 
 #razorpay setup
 RAZORPAY_KEY_ID=os.getenv('RAZORPAY_KEY_ID')
