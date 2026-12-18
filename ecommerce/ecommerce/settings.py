@@ -104,7 +104,6 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
-
 # time-zone
 LANGUAGE_CODE =  'en-in'
 TIME_ZONE = 'Asia/Kolkata'

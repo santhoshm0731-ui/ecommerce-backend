@@ -65,22 +65,22 @@ class LoginView(APIView):
            status=status.HTTP_200_OK
         )
         response.set_cookie(
-            key="access_token",
+            key=settings.JWT_ACCESS_COOKIE_NAME,
             value=str(access),
             httponly=True,
-            secure=False,
-            samesite="Lax",
+            secure=settings.JWT_COOKIE_SECURE,
+            samesite=settings.JWT_COOKIE_SAMESITE,
             max_age=1200,
-            path="/api/"
+            path=settings.JWT_ACCESS_COOKIE_PATH
         )
         response.set_cookie(
-            key="refresh_token",
+            key=settings.JWT_REFRESH_COOKIE_NAME,
             value=str(refresh),
             httponly=True,
-            secure=False,
-            samesite="Lax",
+            secure=settings.JWT_COOKIE_SECURE,
+            samesite=settings.JWT_COOKIE_SAMESITE,
             max_age=36000,
-            path="/api/auth/"
+            path=settings.JWT_REFRESH_COOKIE_PATH
         )
         return response
 
@@ -114,8 +114,8 @@ class RefreshTokenView(APIView):
             key="access_token",
             value=str(access),
             httponly=True,
-            secure=False,
-            samesite="Lax",
+            secure=settings.JWT_COOKIE_SECURE,
+            samesite=settings.JWT_COOKIE_SAMESITE,
             max_age=1200,
             path="/api/"
         )
