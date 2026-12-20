@@ -23,6 +23,7 @@ class CSRFTokenView(APIView):
             "csrfToken": csrf_token
         })
 
+@method_decorator(csrf_protect, name="dispatch")
 class RegisterView(APIView):
     permission_classes = [AllowAny]
     def post(self, request):
