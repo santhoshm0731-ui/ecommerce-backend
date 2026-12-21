@@ -5,7 +5,8 @@ from django.db import models
 
 types=[
     ('home','home'),
-    ('office','office')
+    ('office','office'),
+    ('other','other')
 ]
 
 class UserManager(BaseUserManager):
