@@ -9,8 +9,14 @@ class WishlistView(ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        user = self.request.user
-        return Wishlist.objects.filter(customer=user).select_related("product")
+        return Wishlist.objects.filter(
+            customer=self.request.user
+        ).select_related(
+            "product"
+        ).prefetch_related(
+            "product__variants",
+            "product__images"
+        )
 
     def perform_create(self, serializer):
         product = serializer.validated_data["product"]
@@ -29,4 +35,5 @@ class WishlistView(ModelViewSet):
                 }
             )
         serializer.save(customer=self.request.user)
+
 
