@@ -138,7 +138,8 @@ class Meview(APIView):
         return Response(
             {
                 'message': "Here is your details.",
-                'name':user.first_name+" "+user.last_name,
+                'first_name':user.first_name,
+                'last_name':user.last_name,
                 'email': user.email,
                 'phone': user.phone
             },
