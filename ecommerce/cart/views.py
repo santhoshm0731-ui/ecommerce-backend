@@ -40,11 +40,16 @@ class CartItemView(ModelViewSet):
     ]
 
     def get_queryset(self):
-        user = self.request.user
-
         return CartItem.objects.filter(
-            cart__customer=user
-        ).select_related("variant", "cart")
+            cart__customer=self.request.user
+        ).select_related(
+            "variant",
+            "variant__product",
+            "cart"
+        ).prefetch_related(
+            "variant__product__images",
+            "variant__product__variants"
+        )
 
     def perform_create(self, serializer):
         user = self.request.user

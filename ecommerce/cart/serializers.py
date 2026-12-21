@@ -1,15 +1,41 @@
 from rest_framework import serializers
 from .models import Cart, CartItem
+from products.serializers import (
+    ProductSerializer,
+    ProductVariantSerializer
+)
 
 
 class CartSerializer(serializers.ModelSerializer):
+    variant_details = ProductVariantSerializer(
+        source="variant",
+        read_only=True
+    )
+
+    product_details = ProductSerializer(
+        source="variant.product",
+        read_only=True
+    )
+
+    subtotal = serializers.SerializerMethodField()
+
+    def get_subtotal(self, obj):
+        return str(obj.variant.price * obj.quantity)
+
     class Meta:
-        model = Cart
+        model = CartItem
+
         fields = [
             "id",
+            "variant",
+            "variant_details",
+            "product_details",
+            "quantity",
+            "subtotal",
             "created_at",
             "updated_at",
         ]
+
         read_only_fields = [
             "id",
             "created_at",
