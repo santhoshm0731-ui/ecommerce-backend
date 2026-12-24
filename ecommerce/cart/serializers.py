@@ -39,12 +39,18 @@ class CartItemSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "variant",
+            "variant_details",
+            "product_details",
+            "subtotal",
             "quantity",
             "created_at",
             "updated_at",
         ]
         read_only_fields = [
             "id",
+            "variant_details",
+            "product_details",
+            "subtotal",
             "created_at",
             "updated_at",
         ]
