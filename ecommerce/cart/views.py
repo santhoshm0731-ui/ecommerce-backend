@@ -23,6 +23,7 @@ class CartView(ModelViewSet):
         if Cart.objects.filter(customer=user).exists():
             raise ValidationError("Cart already exists.")
 
+
         serializer.save(customer=user)
 
 
@@ -53,9 +54,7 @@ class CartItemView(ModelViewSet):
 
     def perform_create(self, serializer):
         user = self.request.user
-
         cart = Cart.objects.filter(customer=user).first()
-
         if cart is None:
             raise ValidationError(
                 "Please create your cart before adding products."

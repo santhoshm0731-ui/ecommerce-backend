@@ -11,6 +11,12 @@ class CookieJWTAuthentication(JWTAuthentication):
             return None
         validated_token=self.get_validated_token(raw_token)
         user = self.get_user(validated_token)
+        print("Received cookies:", list(request.COOKIES.keys()))
+
+        print(
+            "Access token received:",
+            bool(request.COOKIES.get(settings.JWT_ACCESS_COOKIE_NAME))
+        )
         self.enforce_csrf(request)
         return (user,validated_token)
 
