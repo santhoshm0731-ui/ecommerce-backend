@@ -157,54 +157,162 @@ class RazorPayWebhookView(APIView):
 
 class VerifyPaymentView(APIView):
     permission_classes = [IsAuthenticated]
-    def post(self,request):
-        user=request.user
-        serializer=VerifyPaymentSerializer(data=request.data,context={"request":request})
+
+    def post(self, request):
+        user = request.user
+        serializer = VerifyPaymentSerializer(
+            data=request.data,
+            context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
-        client = razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
-        razorpay_order_id = serializer.validated_data['razorpay_order_id']
-        razorpay_payment_id=serializer.validated_data['razorpay_payment_id']
-        razorpay_signature=serializer.validated_data['razorpay_signature']
+
+        client = razorpay.Client(
+            auth=(
+                settings.RAZORPAY_KEY_ID,
+                settings.RAZORPAY_KEY_SECRET
+            )
+        )
+        razorpay_order_id = serializer.validated_data["razorpay_order_id"]
+        razorpay_payment_id = serializer.validated_data["razorpay_payment_id"]
+        razorpay_signature = serializer.validated_data["razorpay_signature"]
+        payment = Payment.objects.filter(customer=user,
+            razorpay_order_id=razorpay_order_id
+        ).first()
+        if payment is None:
+            return Response(
+                {"message": "Payment not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
         try:
             client.utility.verify_payment_signature({
-            'razorpay_signature': razorpay_signature,
-            'razorpay_order_id' : razorpay_order_id,
-            'razorpay_payment_id':razorpay_payment_id
+                "razorpay_order_id": payment.razorpay_order_id,
+                "razorpay_payment_id": razorpay_payment_id,
+                "razorpay_signature": razorpay_signature
             })
+
         except razorpay.errors.SignatureVerificationError:
             return Response(
-                {
-                    "message":"Invalid Payment"
-                },
+                {"message": "Invalid payment signature"},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        try:
+            razorpay_payment = client.payment.fetch(
+                razorpay_payment_id
+            )
+
+        except Exception:
+            return Response(
+                {"message": "Unable to verify payment with Razorpay"},
+                status=status.HTTP_502_BAD_GATEWAY
+            )
+
         with transaction.atomic():
-            updates = Payment.objects.select_for_update().select_related("order").filter(
-                customer=user,razorpay_order_id=razorpay_order_id).first()
-            if updates is None:
+            order = Order.objects.select_for_update().get(
+                id=payment.order_id,
+                customer=user
+            )
+            updates = Payment.objects.select_for_update().get(
+                id=payment.id,
+                customer=user,
+                order=order
+            )
+            if (
+                razorpay_payment.get("order_id")
+                != updates.razorpay_order_id
+
+                or razorpay_payment.get("amount")
+                != int(updates.amount * 100)
+
+                or razorpay_payment.get("currency") != "INR"
+            ):
                 return Response(
-                    {
-                        'error': "Payment not found"
-                    },
+                    {"message": "Payment details mismatch"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            if updates.status == "SUCCESS":
+            if updates.status in [
+                "SUCCESS",
+                "REFUND_INITIATED",
+                "REFUNDED"
+            ]:
+                if updates.razorpay_payment_id != razorpay_payment_id:
+                    return Response(
+                        {
+                            "message": "Payment ID conflict",
+                            "reconciliation_required": True
+                        },
+                        status=status.HTTP_409_CONFLICT
+                    )
+
                 return Response(
                     {
-                        'message': "Payment Successful"
+                        "message": "Payment already processed",
+                        "payment_status": updates.status,
+                        "order_status": order.status,
+                        "refund_required": (
+                            order.status == "CANCELLED"
+                            and updates.status == "SUCCESS"
+                        )
                     },
                     status=status.HTTP_200_OK
                 )
-            updates.status = 'SUCCESS'
-            updates.razorpay_order_id = razorpay_order_id
+            if updates.status not in ["PENDING", "FAILED"]:
+                return Response(
+                    {"message": "Invalid payment status"},
+                    status=status.HTTP_409_CONFLICT
+                )
+
+            # 9. Verify payment capture
+            if razorpay_payment.get("status") != "captured":
+                return Response(
+                    {
+                        "message": "Payment capture not confirmed",
+                        "payment_status": updates.status,
+                        "order_status": order.status
+                    },
+                    status=status.HTTP_409_CONFLICT
+                )
+            updates.status = "SUCCESS"
             updates.razorpay_payment_id = razorpay_payment_id
             updates.razorpay_signature = razorpay_signature
-            updates.save(update_fields=["razorpay_payment_id", "razorpay_signature", "status"])
-            updates.order.status = 'CONFIRMED'
-            updates.order.save(update_fields=["status"])
+
+            updates.save(
+                update_fields=[
+                    "razorpay_payment_id",
+                    "razorpay_signature",
+                    "status"
+                ]
+            )
+            if (
+                order.status == "PENDING"
+                and order.payment_method == "ONLINE"
+            ):
+                order.status = "CONFIRMED"
+                order.save(update_fields=["status"])
+
+                return Response(
+                    {
+                        "message": "Payment Successful",
+                        "payment_status": updates.status,
+                        "order_status": order.status
+                    },
+                    status=status.HTTP_200_OK
+                )
+            elif order.status == "CANCELLED":
+                return Response(
+                    {
+                        "message": "Order cancelled. Refund required.",
+                        "payment_status": updates.status,
+                        "order_status": order.status,
+                        "refund_required": True
+                    },
+                    status=status.HTTP_200_OK
+                )
             return Response(
                 {
-                    'message': 'Payment Successful'
+                    "message": "Payment received. Reconciliation required.",
+                    "payment_status": updates.status,
+                    "order_status": order.status,
+                    "reconciliation_required": True
                 },
                 status=status.HTTP_200_OK
             )

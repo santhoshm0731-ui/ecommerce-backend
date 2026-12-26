@@ -7,7 +7,7 @@ router=DefaultRouter()
 router.register(
     "items",
     OrderItemView,
-    "order-items"
+    basename="order-items"
 )
 router.register("admin",
           AdminOrderView,

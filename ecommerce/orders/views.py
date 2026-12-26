@@ -54,23 +54,26 @@ class CheckoutView(APIView):
         address_id = checkout_serializer.validated_data["address_id"]
 
         with transaction.atomic():
-            cart = Cart.objects.filter(customer=user).first()
+            cart = Cart.objects.select_for_update().filter(customer=user).first()
             if cart is None:
                 raise ValidationError('Cart not found')
             cart_items=list(CartItem.objects.filter(cart=cart).select_related("variant","variant__product"))
             if not cart_items:
                  raise ValidationError('Cart is empty')
-            variant_ids = [item.variant.id for item in cart_items]
-            locked_variants = ProductVariant.objects.select_for_update().in_bulk(variant_ids)
-
+            variant_ids = [item.variant_id for item in cart_items]
+            variants = ProductVariant.objects.select_for_update().filter(id__in=variant_ids).order_by("id")
+            locked_variants={variant.id : variant for variant in variants}
             for item in cart_items:
-                variant = locked_variants[item.variant.id]
+                variant = locked_variants[item.variant_id]
+                if item.quantity <= 0:
+                    raise ValidationError("Quantity must be greater than 0.")
                 if not variant.is_active:
                     raise ValidationError('the selected product is not active')
                 if not variant.product.is_active:
                     raise ValidationError('the selected product is not active')
                 if item.quantity > variant.stock:
                     raise ValidationError("Requested quantity exceeds available stock.")
+
                 subtotal= variant.price*item.quantity
                 total_amount+=subtotal
 
@@ -84,14 +87,14 @@ class CheckoutView(APIView):
 
             order_number = uuid.uuid4().hex[:12].upper()
             payment_method = checkout_serializer.validated_data['payment_method']
-            status="CONFIRMED" if payment_method == 'COD' else "PENDING"
+            order_status="CONFIRMED" if payment_method == 'COD' else "PENDING"
             order=Order.objects.create(
                 customer=user,
                 order_number=order_number,
                 total_amount=total_amount,
                 shipping_address=shipping_address,
                 payment_method=payment_method,
-                status=status
+                status=order_status
             )
             for item in cart_items:
                 variant = locked_variants[item.variant.id]
