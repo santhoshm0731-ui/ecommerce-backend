@@ -1,6 +1,6 @@
 from rest_framework.routers import DefaultRouter
 from django.urls import path, include
-from .views import OrderView,OrderItemView,CheckoutView,OrderCancelView,AdminOrderView
+from .views import OrderView, OrderItemView, CheckoutView, OrderCancelView, AdminOrderView, CheckoutSessionView
 
 router=DefaultRouter()
 
@@ -12,6 +12,12 @@ router.register(
 router.register("admin",
           AdminOrderView,
           basename="status-change"
+)
+
+router.register(
+    r"checkout-sessions",
+    CheckoutSessionView,
+    basename="checkout-session"
 )
 
 router.register(

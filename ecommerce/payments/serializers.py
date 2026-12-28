@@ -1,6 +1,4 @@
-from orders.models import Order
 from . models import Payment
-from rest_framework.exceptions import ValidationError
 from rest_framework import serializers
 
 
@@ -18,14 +16,10 @@ class PaymentSerializer(serializers.ModelSerializer):
         ]
 
 class CreatePaymentSerializer(serializers.Serializer):
-    order_id = serializers.IntegerField(required=True)
-    def validate_order_id(self,value):
-        if not self.context['request'].user.orders.filter(id=value).exists():
-            raise ValidationError("Please select a valid order")
-        order=self.context['request'].user.orders.filter(id=value).first()
-        if order.status!="PENDING":
-            raise ValidationError("Invalid order choice")
-        return value
+
+    checkout_session_id = serializers.IntegerField(
+        min_value=1
+    )
 
 class VerifyPaymentSerializer(serializers.Serializer):
     razorpay_order_id=serializers.CharField(required=True,max_length=100)

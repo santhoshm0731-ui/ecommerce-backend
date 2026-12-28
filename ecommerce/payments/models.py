@@ -1,8 +1,6 @@
-import uuid
-
 from django.db import models
 from django.utils import timezone
-from orders.models import Order
+from orders.models import Order,CheckoutSession
 from django.conf import settings
 
 status=[
@@ -20,11 +18,14 @@ class Payment(models.Model):
         related_name="payments",
         on_delete=models.PROTECT
     )
-    order=models.ForeignKey(
+    order = models.OneToOneField(
         Order,
-        related_name="payments",
-        on_delete=models.PROTECT
+        on_delete=models.PROTECT,
+        related_name="payment",
+        null=True,
+        blank=True
     )
+
     razorpay_order_id=models.CharField(
         max_length=100,
         unique=True,
@@ -44,4 +45,19 @@ class Payment(models.Model):
     amount=models.DecimalField(max_digits=12, decimal_places=2)
     status=models.CharField(default="PENDING",choices=status,max_length=20)
     created_at=models.DateTimeField(default=timezone.now)
+    checkout_session = models.OneToOneField(
+        CheckoutSession,
+        on_delete=models.PROTECT,
+        related_name="payment",
+        null=True,
+        blank=True
+    )
+
+    models.CheckConstraint(
+        condition=(
+                models.Q(order__isnull=False) |
+                models.Q(checkout_session__isnull=False)
+        ),
+        name="payment_has_order_or_session"
+    )
 

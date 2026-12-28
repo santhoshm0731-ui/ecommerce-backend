@@ -4,10 +4,10 @@ from django.conf import settings
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.status import HTTP_201_CREATED,HTTP_400_BAD_REQUEST,HTTP_200_OK
-
+from .services.checkout_service import create_checkout_session
 from payments.models import Payment
 from products.models import ProductVariant
-from .models import Order,OrderItem
+from .models import Order,OrderItem,CheckoutSession
 from .serializers import OrderSerializer,OrderItemSerializer,CheckoutSerializer,OrderCancelSerializer,AdminOrderSerializer
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from rest_framework.permissions import IsAuthenticated,IsAdminUser
@@ -16,6 +16,11 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView
 from django.db import transaction
 import razorpay
+import logging
+logger = logging.getLogger(__name__)
+from rest_framework import mixins, viewsets
+from .models import CheckoutSession
+from .serializers import CheckoutSessionSerializer
 
 class OrderView(ReadOnlyModelViewSet):
     serializer_class = OrderSerializer
@@ -41,77 +46,167 @@ class OrderItemView(ReadOnlyModelViewSet):
 
 class CheckoutView(APIView):
     permission_classes = [IsAuthenticated]
-    http_method_names = ['post','head','options']
+    http_method_names = ["post", "head", "options"]
 
-    def post(self,request):
-        total_amount=Decimal("0.00")
-        user=self.request.user
+    def post(self, request):
+
+        user = request.user
+
         checkout_serializer = CheckoutSerializer(
             data=request.data,
             context={"request": request}
         )
+
         checkout_serializer.is_valid(raise_exception=True)
+
         address_id = checkout_serializer.validated_data["address_id"]
 
-        with transaction.atomic():
-            cart = Cart.objects.select_for_update().filter(customer=user).first()
-            if cart is None:
-                raise ValidationError('Cart not found')
-            cart_items=list(CartItem.objects.filter(cart=cart).select_related("variant","variant__product"))
-            if not cart_items:
-                 raise ValidationError('Cart is empty')
-            variant_ids = [item.variant_id for item in cart_items]
-            variants = ProductVariant.objects.select_for_update().filter(id__in=variant_ids).order_by("id")
-            locked_variants={variant.id : variant for variant in variants}
-            for item in cart_items:
-                variant = locked_variants[item.variant_id]
-                if item.quantity <= 0:
-                    raise ValidationError("Quantity must be greater than 0.")
-                if not variant.is_active:
-                    raise ValidationError('the selected product is not active')
-                if not variant.product.is_active:
-                    raise ValidationError('the selected product is not active')
-                if item.quantity > variant.stock:
-                    raise ValidationError("Requested quantity exceeds available stock.")
+        payment_method = checkout_serializer.validated_data[
+            "payment_method"
+        ]
 
-                subtotal= variant.price*item.quantity
-                total_amount+=subtotal
+        if payment_method not in ["COD", "ONLINE"]:
+            raise ValidationError("Invalid payment method.")
 
-            address = user.addresses.get(id=address_id)
-            shipping_address = (
-                f"{address.home_no}, {address.building_name}, "
-                f"{address.street}, {address.nearby_landmark}, "
-                f"{address.city}, {address.state}, "
-                f"{address.country} - {address.zip_code}"
+        # Validate address
+
+        address = user.addresses.filter(
+            id=address_id
+        ).first()
+
+        if address is None:
+            raise ValidationError("Address not found.")
+
+        shipping_address = (
+            f"{address.home_no}, {address.building_name}, "
+            f"{address.street}, {address.nearby_landmark}, "
+            f"{address.city}, {address.state}, "
+            f"{address.country} - {address.zip_code}"
+        )
+
+        # ONLINE CHECKOUT
+
+        if payment_method == "ONLINE":
+
+            session = create_checkout_session(
+                customer=user,
+                shipping_address=shipping_address
             )
 
+            return Response(
+                {
+                    "message": "Checkout session created successfully.",
+                    "checkout_session_id": session.id,
+                    "payment_method": "ONLINE",
+                    "total_amount": str(session.total_amount),
+                    "expires_at": session.expires_at,
+                    "status": session.status
+                },
+                status=HTTP_201_CREATED
+            )
+
+        # COD CHECKOUT
+
+        with transaction.atomic():
+
+            cart = Cart.objects.select_for_update().filter(
+                customer=user
+            ).first()
+
+            if cart is None:
+                raise ValidationError("Cart not found.")
+
+            # Prevent checkout while online session is pending
+
+            if CheckoutSession.objects.filter(
+                customer=user,
+                status=CheckoutSession.Status.PENDING
+            ).exists():
+
+                raise ValidationError(
+                    "Resolve your pending online checkout "
+                    "before placing another order."
+                )
+
+            cart_items = list(
+                CartItem.objects.filter(cart=cart)
+                .order_by("variant_id")
+            )
+
+            if not cart_items:
+                raise ValidationError("Cart is empty.")
+
+            variant_ids = [
+                item.variant_id
+                for item in cart_items
+            ]
+
+            variants = (
+                ProductVariant.objects
+                .select_for_update()
+                .filter(id__in=variant_ids)
+                .order_by("id")
+            )
+
+            locked_variants = {
+                variant.id: variant
+                for variant in variants
+            }
+
+            total_amount = Decimal("0.00")
+
+            # Validate stock and calculate total
+
+            for item in cart_items:
+
+                variant = locked_variants[item.variant_id]
+
+                if item.quantity <= 0:
+                    raise ValidationError(
+                        "Quantity must be greater than 0."
+                    )
+
+                if not variant.is_active:
+                    raise ValidationError(
+                        "The selected product variant is not active."
+                    )
+
+                if not variant.product.is_active:
+                    raise ValidationError(
+                        "The selected product is not active."
+                    )
+
+                if item.quantity > variant.stock:
+                    raise ValidationError(
+                        "Requested quantity exceeds available stock."
+                    )
+                subtotal = variant.price * item.quantity
+                total_amount += subtotal
             order_number = uuid.uuid4().hex[:12].upper()
-            payment_method = checkout_serializer.validated_data['payment_method']
-            order_status="CONFIRMED" if payment_method == 'COD' else "PENDING"
-            order=Order.objects.create(
+            order = Order.objects.create(
                 customer=user,
                 order_number=order_number,
                 total_amount=total_amount,
                 shipping_address=shipping_address,
-                payment_method=payment_method,
-                status=order_status
+                payment_method="COD",
+                status="CONFIRMED"
             )
             for item in cart_items:
-                variant = locked_variants[item.variant.id]
-                product_variant=variant
-                quantity=item.quantity
-                unit_price=variant.price
-                subtotal=variant.price*quantity
+                variant = locked_variants[item.variant_id]
+                quantity = item.quantity
+                unit_price = variant.price
+                subtotal = unit_price * quantity
                 OrderItem.objects.create(
                     order=order,
-                    product_variant= product_variant,
+                    product_variant=variant,
                     quantity=quantity,
                     unit_price=unit_price,
                     subtotal=subtotal
                 )
-                variant.stock -= item.quantity
+                variant.stock -= quantity
                 variant.save(update_fields=["stock"])
             CartItem.objects.filter(cart=cart).delete()
+
         return Response(
             {
                 "message": "Order created successfully.",
@@ -129,76 +224,130 @@ class OrderCancelView(APIView):
         refund_id = None
         refund_amount = None
         user = request.user
-        serializer = OrderCancelSerializer(data=request.data, context={"request": request})
+        serializer = OrderCancelSerializer(
+            data=request.data,
+            context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
         order_id = serializer.validated_data["order_id"]
-
         with transaction.atomic():
-            order = Order.objects.select_for_update().filter(customer=user, id=order_id).first()
-            if not order or order.status not in ["CONFIRMED", "PENDING"]:
-                return Response(
-                    {"message": "Sorry, you are not allowed to cancel this order now."},
-                    status=HTTP_400_BAD_REQUEST,
-                )
-
-            variants = list(
-                OrderItem.objects.filter(order=order.id).select_related("product_variant")
+            order = (
+                Order.objects
+                .select_for_update()
+                .filter(customer=user, id=order_id)
+                .first()
             )
-            variant_ids = [item.product_variant.id for item in variants]
-            inventory = ProductVariant.objects.select_for_update().in_bulk(variant_ids)
-            for item in variants:
-                variant = inventory[item.product_variant.id]
-                variant.stock += item.quantity
-            ProductVariant.objects.bulk_update(inventory.values(), ["stock"])
-
-            order.status = "CANCELLED"
-            if order.payment_method == "ONLINE":
-                payment = order.payments.select_for_update().filter(status="SUCCESS").first()
-                if payment:
-                    payment.status = "REFUND_INITIATED"
-                    payment.save(update_fields=["status"])
-                    refund_id = payment.razorpay_payment_id
-                    refund_amount = int(payment.amount * 100)
-
-            order.save(update_fields=["status"])
-
-        if refund_id:
-            client = razorpay.Client(
-                auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET)
-            )
-            try:
-                client.payment.refund(refund_id, {"amount": refund_amount})
-            except Exception:
+            if not order or order.status != "CONFIRMED":
                 return Response(
                     {
-                        "message": "Order cancelled, but automatic refund failed. Our team will process your refund shortly."
+                        "message": "Sorry, you are not allowed "
+                                   "to cancel this order now."
                     },
-                    status=status.HTTP_502_BAD_GATEWAY,
+                    status=HTTP_400_BAD_REQUEST
                 )
-
-            with transaction.atomic():
-                refund = (
-                    Payment.objects.select_for_update()
+            if order.payment_method == "ONLINE":
+                payment = (
+                    Payment.objects
+                    .select_for_update()
                     .filter(
-                        status__in=["SUCCESS", "REFUND_INITIATED"],
-                        razorpay_payment_id=refund_id,
+                        order=order,
+                        customer=user,
+                        status="SUCCESS"
                     )
                     .first()
                 )
-                if refund is not None:
-                    refund.status = "REFUNDED"
-                    refund.save(update_fields=["status"])
-
-            return Response(
-                {"message": "Order cancelled and refund processed successfully."},
-                status=HTTP_200_OK,
+                if payment is None or not payment.razorpay_payment_id:
+                    return Response(
+                        {
+                            "message": "Payment reconciliation required."
+                        },
+                        status=status.HTTP_409_CONFLICT
+                    )
+                if payment.amount != order.total_amount:
+                    return Response(
+                        {
+                            "message": "Payment amount mismatch."
+                        },
+                        status=status.HTTP_409_CONFLICT
+                    )
+                refund_id = payment.razorpay_payment_id
+                refund_amount = int(payment.amount * 100)
+                if refund_amount <= 0:
+                    raise ValidationError(
+                        "Invalid refund amount."
+                    )
+                payment.status = "REFUND_INITIATED"
+                payment.save(
+                    update_fields=["status"]
+                )
+            order_items = list(
+                OrderItem.objects.filter(order=order)
+                .order_by("product_variant_id")
             )
-
+            variant_ids = [
+                item.product_variant_id
+                for item in order_items
+            ]
+            inventory = {
+                variant.id: variant
+                for variant in ProductVariant.objects
+                .select_for_update()
+                .filter(id__in=variant_ids)
+                .order_by("id")
+            }
+            for item in order_items:
+                variant = inventory[item.product_variant_id]
+                variant.stock += item.quantity
+            ProductVariant.objects.bulk_update(
+                list(inventory.values()),
+                ["stock"]
+            )
+            order.status = "CANCELLED"
+            order.save(
+                update_fields=["status"]
+            )
+        if refund_id:
+            client = razorpay.Client(
+                auth=(
+                    settings.RAZORPAY_KEY_ID,
+                    settings.RAZORPAY_KEY_SECRET
+                )
+            )
+            try:
+                client.payment.refund(
+                    refund_id,
+                    {"amount": refund_amount}
+                )
+            except Exception:
+                logger.exception(
+                    "Refund requires reconciliation for order %s",
+                    order_id
+                )
+                return Response(
+                    {
+                        "message": "Order cancelled, but refund "
+                                   "requires reconciliation.",
+                        "order_status": "CANCELLED",
+                        "refund_reconciliation_required": True
+                    },
+                    status=HTTP_200_OK
+                )
+            return Response(
+                {
+                    "message": "Order cancelled and refund "
+                               "request submitted successfully.",
+                    "order_status": "CANCELLED",
+                    "refund_requested": True
+                },
+                status=HTTP_200_OK
+            )
         return Response(
-            {"message": "Order cancelled successfully."},
-            status=HTTP_200_OK,
+            {
+                "message": "Order cancelled successfully.",
+                "order_status": "CANCELLED"
+            },
+            status=HTTP_200_OK
         )
-
 
 
 class AdminOrderView(ModelViewSet):
@@ -212,4 +361,26 @@ class AdminOrderView(ModelViewSet):
             .prefetch_related("items", "items__product_variant")
             .order_by("-created_at")
         )
+
+class CheckoutSessionView(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet
+):
+    permission_classes = [IsAuthenticated]
+    serializer_class = CheckoutSessionSerializer
+    http_method_names = ["get", "head", "options"]
+
+    def get_queryset(self):
+        queryset = (
+            CheckoutSession.objects
+            .filter(customer=self.request.user)
+            .select_related("order", "payment")
+            .order_by("-created_at")
+        )
+        if self.action == "list":
+            queryset = queryset.filter(
+                status=CheckoutSession.Status.PENDING
+            )
+        return queryset
 
