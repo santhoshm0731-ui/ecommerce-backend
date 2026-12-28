@@ -42,6 +42,73 @@ class OrderView(viewsets.ReadOnlyModelViewSet):
             .order_by("-created_at")
         )
 
+    @action(detail=True, methods=["post"], url_path="check-refund")
+    def check_refund(self, request, pk=None):
+        order = self.get_object()
+        payment = getattr(order, "payment", None)
+        if (
+            order.status != "CANCELLED"
+            or order.payment_method != "ONLINE"
+            or not payment
+            or payment.customer_id != request.user.pk
+            or payment.amount != order.total_amount
+            or payment.amount <= 0
+            or not payment.razorpay_payment_id
+            or payment.status not in ("REFUND_INITIATED", "REFUNDED")
+        ):
+            return Response(
+                {"message": "No refund is available to check for this order."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if payment.status == "REFUNDED":
+            return Response({"payment_status": payment.status})
+
+        # Query existing refunds only. Never issue a refund during a status check.
+        client = razorpay.Client(
+            auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET)
+        )
+        try:
+            result = client.payment.fetch_multiple_refund(
+                payment.razorpay_payment_id, {"count": 100}, timeout=10
+            )
+            refunds = result["items"]
+            if not isinstance(refunds, list):
+                raise ValueError("Invalid refund list")
+        except Exception:
+            logger.exception("Refund lookup failed for order %s", order.pk)
+            return Response(
+                {"message": "Unable to verify the refund with Razorpay. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        # Order cancellation requests a single full INR refund.
+        matching = [
+            refund for refund in refunds
+            if isinstance(refund, dict)
+            and refund.get("payment_id") == payment.razorpay_payment_id
+            and refund.get("currency") == "INR"
+            and refund.get("amount") == int(payment.amount * 100)
+        ]
+        if any(refund.get("status") == "processed" for refund in matching):
+            # A webhook may have already updated the payment during the lookup.
+            Payment.objects.filter(
+                pk=payment.pk,
+                order=order,
+                customer=request.user,
+                amount=payment.amount,
+                razorpay_payment_id=payment.razorpay_payment_id,
+                status="REFUND_INITIATED",
+            ).update(status="REFUNDED")
+
+        payment.refresh_from_db(fields=["status"])
+        data = {"payment_status": payment.status}
+        if payment.status == "REFUND_INITIATED":
+            if matching and all(refund.get("status") == "failed" for refund in matching):
+                data["message"] = "Razorpay reported a failed refund. Please contact support."
+            else:
+                data["message"] = "Razorpay has not confirmed a full refund yet. Check again later."
+        return Response(data)
+
 class OrderItemView(ReadOnlyModelViewSet):
     serializer_class = OrderItemSerializer
     permission_classes = [IsAuthenticated]
