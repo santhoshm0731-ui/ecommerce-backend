@@ -35,7 +35,7 @@ class OrderView(viewsets.ReadOnlyModelViewSet):
             .filter(customer=self.request.user)
             .select_related("payment")
             .prefetch_related(
-                "items_set__product_variant__product"
+                "items__product_variant__product"
             )
             .order_by("-created_at")
         )
