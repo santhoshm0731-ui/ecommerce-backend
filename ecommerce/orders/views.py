@@ -22,15 +22,22 @@ from rest_framework import mixins, viewsets
 from .models import CheckoutSession
 from .serializers import CheckoutSessionSerializer
 
-class OrderView(ReadOnlyModelViewSet):
-    serializer_class = OrderSerializer
+class OrderView(viewsets.ReadOnlyModelViewSet):
+
     permission_classes = [IsAuthenticated]
-    http_method_names = ["get","head", "options"]
+
+    serializer_class = OrderSerializer
 
     def get_queryset(self):
-        user=self.request.user
+
         return (
-            Order.objects.filter(customer=user)
+            Order.objects
+            .filter(customer=self.request.user)
+            .select_related("payment")
+            .prefetch_related(
+                "items_set__product_variant__product"
+            )
+            .order_by("-created_at")
         )
 
 class OrderItemView(ReadOnlyModelViewSet):

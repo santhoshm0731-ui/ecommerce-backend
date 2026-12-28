@@ -1,9 +1,46 @@
+from products.serializers import ProductVariantSerializer, ProductSerializer
 from .models import Order, OrderItem
 from rest_framework import serializers
 
+class OrderItemSerializer(serializers.ModelSerializer):
+
+    variant_details = ProductVariantSerializer(
+        source="product_variant",
+        read_only=True
+    )
+
+    product_details = ProductSerializer(
+        source="product_variant.product",
+        read_only=True
+    )
+
+    class Meta:
+        model = OrderItem
+
+        fields = [
+            "id",
+            "order",
+            "product_variant",
+            "variant_details",
+            "product_details",
+            "quantity",
+            "unit_price",
+            "subtotal",
+        ]
+
+        read_only_fields = fields
+
 class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(
+        many=True,
+        read_only=True
+    )
+
+    payment_status = serializers.SerializerMethodField()
+
     class Meta:
         model = Order
+
         fields = [
             "id",
             "customer",
@@ -12,76 +49,21 @@ class OrderSerializer(serializers.ModelSerializer):
             "total_amount",
             "shipping_address",
             "created_at",
-            "payment_method"
-        ]
-        read_only_fields = [
-            "id",
-            "customer",
-            "order_number",
-            "status",
-            "total_amount",
-            "created_at",
-            "payment_method"
+            "payment_method",
+            "payment_status",
+            "items",
         ]
 
+        read_only_fields = fields
 
-class OrderItemSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = OrderItem
-        fields = [
-            "id",
-            "order",
-            "product_variant",
-            "quantity",
-            "unit_price",
-            "subtotal",
-        ]
-        read_only_fields = [
-            "id",
-            "order",
-            "unit_price",
-            "subtotal",
-        ]
+    def get_payment_status(self, obj):
 
-    def validate_quantity(self, value):
-        if value <= 0:
-            raise serializers.ValidationError(
-                "Product quantity must be greater than 0."
-            )
-        return value
+        if obj.payment_method == "COD":
+            return None
 
-    def validate(self, attrs):
-        variant = attrs.get(
-            "product_variant",
-            self.instance.product_variant if self.instance else None
-        )
+        payment = getattr(obj, "payment", None)
 
-        quantity = attrs.get(
-            "quantity",
-            self.instance.quantity if self.instance else 1
-        )
-
-        if variant is None:
-            raise serializers.ValidationError({
-                "product_variant": "A product variant is required."
-            })
-
-        if not variant.is_active:
-            raise serializers.ValidationError(
-                "The selected variant is currently unavailable."
-            )
-
-        if not variant.product.is_active:
-            raise serializers.ValidationError(
-                "The product is currently unavailable."
-            )
-
-        if quantity > variant.stock:
-            raise serializers.ValidationError({
-                "quantity": "Requested quantity exceeds available stock."
-            })
-
-        return attrs
+        return payment.status if payment else None
 
 class CheckoutSerializer(serializers.Serializer):
     address_id=serializers.IntegerField(required=True)
