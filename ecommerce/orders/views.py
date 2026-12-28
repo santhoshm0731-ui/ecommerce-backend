@@ -19,6 +19,8 @@ import razorpay
 import logging
 logger = logging.getLogger(__name__)
 from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
+from .services.expiry_service import reconcile_checkout_session
 from .models import CheckoutSession
 from .serializers import CheckoutSessionSerializer
 
@@ -376,7 +378,18 @@ class CheckoutSessionView(
 ):
     permission_classes = [IsAuthenticated]
     serializer_class = CheckoutSessionSerializer
-    http_method_names = ["get", "head", "options"]
+    http_method_names = ["get", "post", "head", "options"]
+
+    @action(detail=True, methods=["post"])
+    def reconcile(self, request, pk=None):
+        session = self.get_object()
+        outcome = reconcile_checkout_session(session.pk)
+        session.refresh_from_db()
+        data = self.get_serializer(session).data
+        if session.status == CheckoutSession.Status.PENDING and outcome != "UNPAID":
+            data["can_resume"] = False
+            data["verification_pending"] = True
+        return Response(data)
 
     def get_queryset(self):
         queryset = (

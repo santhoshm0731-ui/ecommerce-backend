@@ -10,11 +10,16 @@ from .order_service import finalize_online_order
 
 
 def expire_checkout_session(session_id):
-    session = CheckoutSession.objects.filter(
-        id=session_id,
-        status=CheckoutSession.Status.PENDING,
-        expires_at__lte=timezone.now()
-    ).first()
+    return reconcile_checkout_session(session_id, expired_only=True)
+
+
+def reconcile_checkout_session(session_id, *, expired_only=False):
+    sessions = CheckoutSession.objects.filter(
+        id=session_id, status=CheckoutSession.Status.PENDING
+    )
+    if expired_only:
+        sessions = sessions.filter(expires_at__lte=timezone.now())
+    session = sessions.first()
     if session is None:
         return "SKIPPED"
     payment = Payment.objects.filter(
@@ -46,6 +51,8 @@ def expire_checkout_session(session_id):
             return "RETRY_REQUIRED"
         for razorpay_payment in razorpay_payments:
             if razorpay_payment.get("status") == "captured":
+                if razorpay_payment.get("order_id") != checked_order_id:
+                    return "RECONCILIATION_REQUIRED"
                 result = finalize_online_order(
                     razorpay_payment=razorpay_payment
                 )
@@ -62,6 +69,9 @@ def expire_checkout_session(session_id):
             "attempted"
         ]:
             return "RECONCILIATION_REQUIRED"
+    if session.expires_at > timezone.now():
+        return "UNPAID"
+
     with transaction.atomic():
         Cart.objects.select_for_update().filter(
             customer_id=session.customer_id
