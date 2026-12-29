@@ -85,10 +85,12 @@ class LoginView(APIView):
         )
         return response
 
+
 @method_decorator(csrf_protect, name="dispatch")
 class RefreshTokenView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+
     def post(self, request):
         refresh_token = request.COOKIES.get(
             settings.JWT_REFRESH_COOKIE_NAME
@@ -99,37 +101,42 @@ class RefreshTokenView(APIView):
                 {"message": "Refresh token not found"},
                 status=status.HTTP_401_UNAUTHORIZED
             )
-        refresh_token = request.COOKIES.get(
-            settings.JWT_REFRESH_COOKIE_NAME
-        )
+
         serializer = TokenRefreshSerializer(
             data={"refresh": refresh_token}
         )
         serializer.is_valid(raise_exception=True)
+
         access = serializer.validated_data["access"]
         refresh = serializer.validated_data["refresh"]
-        response = Response({
-            "message": "Token refreshed successfully."
-        }, status=status.HTTP_200_OK)
+
+        response = Response(
+            {
+                "message": "Token refreshed successfully."
+            },
+            status=status.HTTP_200_OK
+        )
+
         response.set_cookie(
-            key="access_token",
+            key=settings.JWT_ACCESS_COOKIE_NAME,
             value=str(access),
             httponly=True,
             secure=settings.JWT_COOKIE_SECURE,
             samesite=settings.JWT_COOKIE_SAMESITE,
             max_age=1200,
-            path="/api/"
+            path=settings.JWT_ACCESS_COOKIE_PATH
         )
         response.set_cookie(
-            key="refresh_token",
+            key=settings.JWT_REFRESH_COOKIE_NAME,
             value=str(refresh),
             httponly=True,
-            secure=False,
-            samesite="Lax",
+            secure=settings.JWT_COOKIE_SECURE,
+            samesite=settings.JWT_COOKIE_SAMESITE,
             max_age=36000,
-            path="/api/auth/"
+            path=settings.JWT_REFRESH_COOKIE_PATH
         )
         return response
+
 
 class Meview(APIView):
     permission_classes = [IsAuthenticated]
