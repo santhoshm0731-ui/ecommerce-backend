@@ -71,7 +71,9 @@ class LoginView(APIView):
             httponly=True,
             secure=settings.JWT_COOKIE_SECURE,
             samesite=settings.JWT_COOKIE_SAMESITE,
-            max_age=1200,
+            max_age=int(
+    settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"].total_seconds()
+    ),
             path=settings.JWT_ACCESS_COOKIE_PATH
         )
         response.set_cookie(
@@ -80,10 +82,15 @@ class LoginView(APIView):
             httponly=True,
             secure=settings.JWT_COOKIE_SECURE,
             samesite=settings.JWT_COOKIE_SAMESITE,
-            max_age=36000,
+            max_age=int(
+                settings.SIMPLE_JWT[
+                    "REFRESH_TOKEN_LIFETIME"
+                ].total_seconds()
+            ),
             path=settings.JWT_REFRESH_COOKIE_PATH
         )
         return response
+
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -105,7 +112,14 @@ class RefreshTokenView(APIView):
         serializer = TokenRefreshSerializer(
             data={"refresh": refresh_token}
         )
-        serializer.is_valid(raise_exception=True)
+
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError:
+            return Response(
+                {"message": "Refresh token is invalid or expired."},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
 
         access = serializer.validated_data["access"]
         refresh = serializer.validated_data["refresh"]
@@ -123,19 +137,30 @@ class RefreshTokenView(APIView):
             httponly=True,
             secure=settings.JWT_COOKIE_SECURE,
             samesite=settings.JWT_COOKIE_SAMESITE,
-            max_age=1200,
+            max_age=int(
+                settings.SIMPLE_JWT[
+                    "ACCESS_TOKEN_LIFETIME"
+                ].total_seconds()
+            ),
             path=settings.JWT_ACCESS_COOKIE_PATH
         )
+
         response.set_cookie(
             key=settings.JWT_REFRESH_COOKIE_NAME,
             value=str(refresh),
             httponly=True,
             secure=settings.JWT_COOKIE_SECURE,
             samesite=settings.JWT_COOKIE_SAMESITE,
-            max_age=36000,
+            max_age=int(
+                settings.SIMPLE_JWT[
+                    "REFRESH_TOKEN_LIFETIME"
+                ].total_seconds()
+            ),
             path=settings.JWT_REFRESH_COOKIE_PATH
         )
+
         return response
+
 
 
 class Meview(APIView):
