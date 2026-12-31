@@ -4,6 +4,7 @@ from urllib import response
 from rest_framework.test import APITestCase
 from rest_framework import status
 from django.contrib.auth import get_user_model
+from django.conf import settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from accounts.models import Address,User # Adjust this import to match your actual app name
 
@@ -253,6 +254,60 @@ class UserAPITests(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {self.token_a}')
         response = self.client.get(url, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class AdminUserManagementAPITests(APITestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            email="customer@test.com",
+            phone="9999999911",
+            password="password123",
+            first_name="Store",
+            last_name="Customer",
+        )
+        self.staff = User.objects.create_superuser(
+            email="storeadmin@test.com",
+            phone="9999999921",
+            password="password123",
+        )
+        self.customer_token = str(RefreshToken.for_user(self.customer).access_token)
+        self.staff_token = str(RefreshToken.for_user(self.staff).access_token)
+        self.list_url = "/api/auth/admin/users/"
+
+    def authenticate_with_cookie(self, token):
+        self.client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = token
+        csrf_token = "admin-user-test-csrf"
+        self.client.cookies[settings.CSRF_COOKIE_NAME] = csrf_token
+        self.client.defaults["HTTP_X_CSRFTOKEN"] = csrf_token
+
+    def test_customer_access_is_forbidden(self):
+        self.authenticate_with_cookie(self.customer_token)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_can_search_customers_without_listing_staff(self):
+        self.authenticate_with_cookie(self.staff_token)
+        response = self.client.get(self.list_url, {"search": "Store"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([user["id"] for user in response.data], [self.customer.id])
+
+    def test_staff_can_toggle_customer_access_but_not_staff_access(self):
+        self.authenticate_with_cookie(self.staff_token)
+        response = self.client.patch(
+            f"{self.list_url}{self.customer.id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.customer.refresh_from_db()
+        self.assertFalse(self.customer.is_active)
+
+        response = self.client.patch(
+            f"{self.list_url}{self.staff.id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
 
 

@@ -122,7 +122,8 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     )
 
     sku = serializers.CharField(
-        required=True
+        required=False,
+        allow_blank=True
     )
 
     class Meta:

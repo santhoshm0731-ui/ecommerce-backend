@@ -3,7 +3,16 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .serializers import RegisterSerializer,LoginSerializer,AddressSerializer,ProfileUpdateSerializer
+from django.contrib.auth import get_user_model
+from django.db.models import Q
+from .serializers import (
+    RegisterSerializer,
+    LoginSerializer,
+    AddressSerializer,
+    ProfileUpdateSerializer,
+    AdminUserSerializer,
+    AdminUserStatusSerializer,
+)
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.middleware.csrf import get_token
@@ -11,6 +20,8 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from django.conf import settings
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+
+User = get_user_model()
 
 
 class CSRFTokenView(APIView):
@@ -239,6 +250,44 @@ class AdminTestView(APIView):
            },
            status=status.HTTP_200_OK
        )
+
+
+class AdminUserListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        users = User.objects.filter(is_staff=False).order_by("-date_joined")
+        search = request.query_params.get("search", "").strip()
+        if search:
+            users = users.filter(
+                Q(email__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+                | Q(phone__icontains=search)
+            )
+        return Response(AdminUserSerializer(users, many=True).data)
+
+
+class AdminUserDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def patch(self, request, user_id):
+        try:
+            user = User.objects.get(id=user_id, is_staff=False)
+        except User.DoesNotExist:
+            return Response(
+                {"detail": "Customer not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = AdminUserStatusSerializer(
+            user,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(AdminUserSerializer(user).data)
+
 
 class AddressView(APIView):
     permission_classes = [IsAuthenticated]

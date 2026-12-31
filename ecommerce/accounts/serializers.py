@@ -174,3 +174,24 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model=User
         fields=['first_name','last_name','phone','email']
+
+
+class AdminUserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "phone",
+            "first_name",
+            "last_name",
+            "date_joined",
+            "is_active",
+        ]
+        read_only_fields = fields
+
+
+class AdminUserStatusSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["is_active"]
